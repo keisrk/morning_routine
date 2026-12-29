@@ -1,0 +1,48 @@
+---
+# Build and install QuickJS (qjs) into ~/.local/bin (unprivileged).
+
+- name: Ensure ~/.local/bin exists
+  file:
+    path: "{{ ansible_facts['env']['HOME'] }}/.local/bin"
+    state: directory
+    mode: "0755"
+
+- name: Create temp dir for QuickJS build
+  tempfile:
+    state: directory
+    suffix: quickjs
+  register: quickjs_tempdir
+
+- name: Download, build, and install QuickJS
+  block:
+    - name: Download and extract QuickJS source archive
+      unarchive:
+        src: "https://github.com/bellard/quickjs/archive/{{ quickjs_commit }}.zip"
+        dest: "{{ quickjs_tempdir.path }}"
+        remote_src: true
+
+    - name: Ensure QuickJS object directory exists
+      file:
+        path: "{{ quickjs_tempdir.path }}/quickjs-{{ quickjs_commit }}/.obj"
+        state: directory
+        mode: "0755"
+
+    - name: Build qjs with LTO
+      community.general.make:
+        chdir: "{{ quickjs_tempdir.path }}/quickjs-{{ quickjs_commit }}"
+        target: qjs
+        jobs: "{{ ansible_facts['processor_vcpus'] | default(2) | int }}"
+        params:
+          CONFIG_LTO: "y"
+
+    - name: Install qjs binary to ~/.local/bin
+      copy:
+        src: "{{ quickjs_tempdir.path }}/quickjs-{{ quickjs_commit }}/qjs"
+        dest: "{{ ansible_facts['env']['HOME'] }}/.local/bin/qjs"
+        remote_src: true
+        mode: "0755"
+  always:
+    - name: Clean up QuickJS temp dir
+      file:
+        path: "{{ quickjs_tempdir.path }}"
+        state: absent
